@@ -8,7 +8,7 @@ private func summaryMessage(_ id: String, body: String, html: Bool = false) -> G
                  payload: .init(mimeType: html ? "text/html" : "text/plain",
                                 headers: [.init(name: "From", value: "Planner <planner@example.com>"),
                                           .init(name: "Subject", value: "Workshop")],
-                                body: .init(data: Data(body.utf8).base64Encoded()), parts: nil))
+                                body: .init(data: Data(body.utf8).base64EncodedString()), parts: nil))
 }
 
 private func changingConversation() -> GmailThread {

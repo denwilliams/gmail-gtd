@@ -32,16 +32,25 @@ struct ThreadSummaryOverview: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 6)
                         } label: {
-                            HStack(spacing: 8) {
-                                Text(message.date?.formatted(date: .abbreviated, time: .shortened) ?? "Unknown time")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text(message.senderName.isEmpty ? "Unknown sender" : message.senderName)
-                                    .font(.caption.weight(.semibold))
-                                Text(summary?.headline ?? "Summary unavailable")
-                                    .font(.callout).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            // Make the entire label clickable, not only the disclosure chevron.
+                            Button {
+                                if expandedMessageIDs.contains(message.id) { expandedMessageIDs.remove(message.id) }
+                                else { expandedMessageIDs.insert(message.id) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(message.date?.formatted(date: .abbreviated, time: .shortened) ?? "Unknown time")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text(message.senderName.isEmpty ? "Unknown sender" : message.senderName)
+                                        .font(.caption.weight(.semibold))
+                                        .frame(maxWidth: 120, alignment: .leading)
+                                    Text(summary?.headline ?? "Summary unavailable")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .lineLimit(1).contentShape(Rectangle())
                             }
-                            .lineLimit(1)
+                            .buttonStyle(.plain)
+                            .accessibilityValue(expandedMessageIDs.contains(message.id) ? "Expanded" : "Collapsed")
                         }
                         .accessibilityIdentifier("message-summary-\(message.id)")
                     }
