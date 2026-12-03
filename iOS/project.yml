@@ -26,6 +26,8 @@ targets:
         group: Shared
       - path: ../Sources/GmailGTD/JevStatusView.swift
         group: Shared
+      - path: ../Sources/GmailGTD/ThreadSummaryOverview.swift
+        group: Shared
     dependencies:
       - package: GmailGTD
         product: GTDCore
