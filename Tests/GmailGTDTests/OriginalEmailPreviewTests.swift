@@ -211,7 +211,10 @@ func longOriginalConversationFitsNativeScrollerAndReachesBothEnds(rich: Bool) as
         ]]
     }
     let thread = try JSONDecoder().decode(GmailThread.self, from: JSONSerialization.data(withJSONObject: ["id": "t", "messages": messages]))
-    let hosting = NSHostingView(rootView: MessagesView(thread: thread))
+    var settings = CategorisationSettings()
+    settings.jevEnabled = false
+    let model = AppModel(signedIn: false, settings: settings, folder: .today, loadJevToken: { nil })
+    let hosting = NSHostingView(rootView: MessagesView(thread: thread).environment(model))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                           styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = hosting
