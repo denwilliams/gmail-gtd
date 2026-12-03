@@ -14,3 +14,5 @@ jobs:
         run: swift build
       - name: Run tests (mocked Jev, no credentials or Apple Intelligence needed)
         run: swift test
+      - name: Verify release app packaging (no artifact upload)
+        run: make package
