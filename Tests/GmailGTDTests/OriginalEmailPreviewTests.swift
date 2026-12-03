@@ -158,6 +158,120 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
     #expect((rendered as? String)?.contains("Replacement message") == true)
 }
 
+@MainActor private final class OriginalScrollProbe: NSScrollView {
+    var received: [NSEvent] = []
+    override func scrollWheel(with event: NSEvent) { received.append(event) }
+}
+
+@Test @MainActor func measuredOriginalRoutesOnlyWheelEventsToItsNativeScrollView() async throws {
+    let thread = try originalFixture(html: "<p>Body <a href='https://example.test'>Link</a></p>")
+    let message = try #require(thread.messages?.first)
+    let webView = try await loadedPreviewDocument(OriginalEmailDocument.document(for: message))
+    let scrollView = OriginalScrollProbe(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+    scrollView.documentView = webView
+    let point = NSPoint(x: 100, y: 100)
+    let ordinaryHit = try #require(webView.hitTest(point, for: .leftMouseDown))
+    // A standalone preview must retain WebKit's own scrolling.
+    #expect(webView.hitTest(point, for: .scrollWheel) === ordinaryHit)
+    webView.contentHeightChanged = { _ in }
+    #expect(webView.hitTest(point, for: .scrollWheel) === webView)
+    #expect(webView.hitTest(point, for: .leftMouseDown) === ordinaryHit)
+    #expect(webView.hitTest(point, for: .mouseMoved) === ordinaryHit)
+    #expect(webView.hitTest(NSPoint(x: -10, y: -10), for: .scrollWheel) == nil)
+    for delta in [Int32(-120), 120] {
+        let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                          wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
+        let event = try #require(NSEvent(cgEvent: cgEvent))
+        webView.scrollWheel(with: event)
+        #expect(scrollView.received.last === event, "Forward the original event unchanged, in both directions")
+    }
+    #expect(scrollView.received.count == 2, "Do not deliver wheel events twice")
+    scrollView.documentView = nil
+    // A detached measured preview must not swallow scrolling without a native owner.
+    #expect(webView.hitTest(point, for: .scrollWheel) === webView.hitTest(point, for: .leftMouseDown))
+}
+
+@MainActor private func originalPreviews(in view: NSView) -> [OriginalEmailWebView] {
+    if let preview = view as? OriginalEmailWebView { return [preview] }
+    return view.subviews.flatMap { originalPreviews(in: $0) }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func longOriginalConversationFitsNativeScrollerAndReachesBothEnds(rich: Bool) async throws {
+    _ = NSApplication.shared
+    let line = "Synthetic message text for scrolling and wrapping. "
+    let body = rich
+        ? String(repeating: "<p>" + String(repeating: line, count: 3) + "</p>", count: 100) + "<p id='bottom'>Bottom marker</p>"
+        : String(repeating: line + "\n", count: 300) + "Bottom marker"
+    let messages: [[String: Any]] = (0..<2).map { index in
+        ["id": "m\(index)", "threadId": "t", "payload": [
+            "mimeType": rich ? "text/html" : "text/plain",
+            "headers": [["name": "Subject", "value": "Synthetic scrolling"], ["name": "From", "value": "Sender \(index)"]],
+            "body": ["data": Data(body.utf8).base64EncodedString()]
+        ]]
+    }
+    let thread = try JSONDecoder().decode(GmailThread.self, from: JSONSerialization.data(withJSONObject: ["id": "t", "messages": messages]))
+    let hosting = NSHostingView(rootView: MessagesView(thread: thread))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    var heights: [CGFloat] = []
+    for width in [CGFloat(640), 320, 640] {
+        window.setContentSize(NSSize(width: width, height: 480))
+        let deadline = Date().addingTimeInterval(10)
+        var previews: [OriginalEmailWebView] = []
+        var previousHeights: [CGFloat] = []
+        var stable = 0
+        repeat {
+            hosting.layoutSubtreeIfNeeded()
+            previews = originalPreviews(in: hosting).sorted {
+                let left = $0.convert($0.bounds, to: hosting).midY
+                let right = $1.convert($1.bounds, to: hosting).midY
+                return hosting.isFlipped ? left < right : left > right
+            }
+            let currentHeights = previews.map { $0.frame.height }
+            if previews.count == 2 && previews.allSatisfy({ !$0.isLoading && $0.frame.height > 1000 && $0.frame.width <= width }) {
+                stable = currentHeights == previousHeights ? stable + 1 : 0
+                if stable >= 5 { break }
+            } else {
+                stable = 0
+            }
+            previousHeights = currentHeights
+            try await Task.sleep(for: .milliseconds(50))
+        } while Date() < deadline
+        #expect(stable >= 5, "Both measured bodies must settle into the native layout")
+        let first = try #require(previews.first)
+        let last = try #require(previews.last)
+        let scrollView = try #require(first.enclosingScrollView)
+        #expect(last.enclosingScrollView === scrollView)
+        let document = try #require(scrollView.documentView)
+        #expect(document.bounds.height > scrollView.contentSize.height * 4)
+        for preview in previews {
+            let fits = try await preview.evaluateJavaScript("""
+                (() => {
+                    const frame = document.querySelector('iframe');
+                    if (!frame) return document.querySelector('pre').getBoundingClientRect().bottom <= \(preview.bounds.height);
+                    const doc = frame.contentDocument;
+                    return frame.clientHeight >= doc.body.scrollHeight
+                        && frame.getBoundingClientRect().top + doc.getElementById('bottom').getBoundingClientRect().bottom <= \(preview.bounds.height);
+                })()
+                """)
+            #expect(fits as? Bool == true, "The final body line must fit inside its measured native view")
+        }
+        // Exercise actual MessagesView geometry, not just the HTML's scrollHeight.
+        let bottom = last.convert(NSRect(x: 0, y: last.isFlipped ? last.bounds.maxY - 2 : 0, width: 2, height: 2), to: document)
+        document.scrollToVisible(bottom)
+        #expect(scrollView.contentView.documentVisibleRect.intersects(bottom))
+        let top = first.convert(NSRect(x: 0, y: first.isFlipped ? 0 : first.bounds.maxY - 2, width: 2, height: 2), to: document)
+        document.scrollToVisible(top)
+        #expect(scrollView.contentView.documentVisibleRect.intersects(top))
+        heights.append(document.bounds.height)
+    }
+    #expect(heights[1] > heights[0], "Narrowing the pane must remeasure wrapped content")
+    #expect(abs(heights[2] - heights[0]) < 2, "Widening again must not leave a clipped or ever-growing body")
+}
+
 @Test @MainActor func originalNavigationOnlyAllowsLocalLoadOrExplicitSafeLinks() {
     let decide = OriginalPreviewDelegate.decision
     #expect(decide(OriginalPreviewDelegate.documentURL, .other, true, true) == .allow)
