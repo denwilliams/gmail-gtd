@@ -1,0 +1,170 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+import WebKit
+import GTDCore
+@testable import GmailGTD
+
+private let embeddedPixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWa0AAAAASUVORK5CYII="
+
+private func originalFixture(html: String? = nil) throws -> GmailThread {
+    let body = html ?? "Plain <not markup>\nSecond line"
+    let message: [String: Any] = ["id": "m", "threadId": "t", "payload": [
+        "mimeType": html == nil ? "text/plain" : "text/html",
+        "headers": [["name": "Subject", "value": "Synthetic preview"], ["name": "From", "value": "Sender"]],
+        "body": ["data": Data(body.utf8).base64EncodedString()]
+    ]]
+    return try JSONDecoder().decode(GmailThread.self, from: JSONSerialization.data(withJSONObject: ["id": "t", "messages": [message]]))
+}
+
+@MainActor private func loadedPreview(_ thread: GmailThread) async throws -> OriginalEmailWebView {
+    _ = NSApplication.shared
+    let webView = OriginalEmailWebView()
+    webView.setFrameSize(NSSize(width: 640, height: 480))
+    webView.loadPreview(OriginalEmailDocument.document(for: thread))
+    let deadline = Date().addingTimeInterval(15)
+    while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(!webView.isLoading, "Local synthetic preview must finish loading")
+    return webView
+}
+
+@Test @MainActor func originalRendersRichLayoutAndEmbeddedImagesOnWhiteInDarkMode() async throws {
+    let thread = try originalFixture(html: """
+        <html><head><style>@media(prefers-color-scheme:dark){body{background:black;color:white}}</style></head>
+        <body><table style="width:100%"><tr><td><b>Rich message</b><img id="pixel" src="\(embeddedPixel)"></td></tr></table></body></html>
+        """)
+    let webView = try await loadedPreview(thread)
+    #expect(webView.appearance?.name == .aqua)
+    #expect(webView.underPageBackgroundColor == .white)
+    #expect(!webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+    #expect(!webView.configuration.websiteDataStore.isPersistent)
+    let rendered = try await webView.evaluateJavaScript("""
+        (() => {
+            const frame = document.querySelector('iframe'), doc = frame.contentDocument;
+            return doc.querySelector('table b').textContent === 'Rich message'
+                && doc.querySelector('#pixel').naturalWidth === 1
+                && getComputedStyle(doc.body).backgroundColor === 'rgb(255, 255, 255)'
+                && getComputedStyle(doc.body).color === 'rgb(17, 17, 17)'
+                && !doc.defaultView.matchMedia('(prefers-color-scheme: dark)').matches
+                && frame.clientHeight >= doc.body.scrollHeight;
+        })()
+        """)
+    #expect(rendered as? Bool == true)
+    // A local light appearance is kept even if the app window is dark.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = webView
+    #expect(webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
+    window.contentView = nil
+}
+
+@Test @MainActor func originalKeepsPlainTextReadableAcrossReloadAndResize() async throws {
+    let webView = try await loadedPreview(originalFixture())
+    let text = try await webView.evaluateJavaScript("document.querySelector('pre').textContent")
+    #expect(text as? String == "Plain <not markup>\nSecond line")
+    let html = try originalFixture(html: "<p>Replacement message</p>")
+    webView.loadPreview(OriginalEmailDocument.document(for: html))
+    let deadline = Date().addingTimeInterval(15)
+    while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(!webView.isLoading)
+    webView.setFrameSize(NSSize(width: 280, height: 480))
+    let rendered = try await webView.evaluateJavaScript("document.querySelector('iframe').contentDocument.body.textContent")
+    #expect((rendered as? String)?.contains("Replacement message") == true)
+}
+
+@Test @MainActor func originalNavigationOnlyAllowsLocalLoadOrExplicitSafeLinks() {
+    let decide = OriginalPreviewDelegate.decision
+    #expect(decide(URL(string: "about:blank"), .other, true, true) == .allow)
+    #expect(decide(URL(string: "about:blank"), .other, true, false) == .cancel)
+    #expect(decide(URL(string: "about:srcdoc"), .other, false, false) == .allow)
+    for url in ["https://example.test", "http://example.test", "mailto:a@example.test"] {
+        #expect(decide(URL(string: url), .linkActivated, false, false) == .openExternally)
+        #expect(decide(URL(string: url), .other, true, false) == .cancel)
+        #expect(decide(URL(string: url), .formSubmitted, false, false) == .cancel)
+    }
+    for url in ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hello", "custom-app:action"] {
+        #expect(decide(URL(string: url), .linkActivated, false, false) == .cancel)
+        #expect(decide(URL(string: url), .other, false, false) == .cancel)
+    }
+}
+
+@Test @MainActor func originalBlocksScriptsNestedFramesAndRemoteImages() async throws {
+    let thread = try originalFixture(html: """
+        <script>document.body.dataset.executed='yes';top.document.body.innerHTML='replaced'</script>
+        <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline'">
+        <style>body { background-image: url(https://example.invalid/tracker); }</style>
+        <img id="remote" src="https://example.invalid/pixel">
+        <iframe srcdoc="<p>Nested frame</p>"></iframe>
+        <p id="safe">Safe body</p>
+        """)
+    let webView = try await loadedPreview(thread)
+    let safe = try await webView.evaluateJavaScript("""
+        (() => {
+            const doc = document.querySelector('iframe').contentDocument;
+            return !doc.body.dataset.executed && document.querySelector('h1').textContent === 'Synthetic preview'
+                && doc.querySelector('#safe').textContent === 'Safe body'
+                && doc.querySelector('#remote').naturalWidth === 0
+                && (!doc.querySelector('iframe').contentDocument
+                    || !doc.querySelector('iframe').contentDocument.body.textContent.includes('Nested frame'));
+        })()
+        """)
+    #expect(safe as? Bool == true)
+    // Observe an actual CSP rejection, rather than mistaking a failed network request
+    // for privacy protection. Only the native test installs this event listener.
+    _ = try await webView.evaluateJavaScript("""
+        (() => {
+            const doc = document.querySelector('iframe').contentDocument;
+            doc.addEventListener('securitypolicyviolation', event => {
+                if (event.effectiveDirective === 'img-src') doc.body.dataset.blockedImage = event.blockedURI;
+            });
+            doc.querySelector('#remote').src = 'https://example.invalid/blocked-by-csp';
+        })()
+        """)
+    let deadline = Date().addingTimeInterval(5)
+    var blocked: String?
+    repeat {
+        blocked = try await webView.evaluateJavaScript("document.querySelector('iframe').contentDocument.body.dataset.blockedImage || ''") as? String
+        if blocked?.isEmpty == false { break }
+        try await Task.sleep(for: .milliseconds(20))
+    } while Date() < deadline
+    #expect(blocked == "https://example.invalid/blocked-by-csp")
+}
+
+@MainActor private func previewDescendant(in view: NSView) -> OriginalEmailWebView? {
+    if let webView = view as? OriginalEmailWebView { return webView }
+    return view.subviews.lazy.compactMap { previewDescendant(in: $0) }.first
+}
+
+@Test @MainActor func switchingSummaryAndOriginalPreservesDarkSurroundings() async throws {
+    _ = NSApplication.shared
+    var settings = CategorisationSettings()
+    settings.jevEnabled = false
+    let model = AppModel(signedIn: true, settings: settings, folder: .today, loadJevToken: { nil })
+    model.detail = try originalFixture(html: "<p>Rich original</p>")
+    model.chooseTab(.original)
+    let hosting = NSHostingView(rootView: ThreadDetailView().environment(model).environment(\.colorScheme, .dark))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    for tab in [DetailTab.original, .summary, .original] {
+        model.chooseTab(tab)
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            hosting.layoutSubtreeIfNeeded()
+            if (previewDescendant(in: hosting) != nil) == (tab == .original) { break }
+            try await Task.sleep(for: .milliseconds(20))
+        } while Date() < deadline
+        #expect(hosting.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        if tab == .original {
+            let webView = try #require(previewDescendant(in: hosting))
+            #expect(webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
+            #expect(webView.underPageBackgroundColor == .white)
+        } else {
+            #expect(previewDescendant(in: hosting) == nil)
+        }
+    }
+}

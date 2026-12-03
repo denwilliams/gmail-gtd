@@ -327,20 +327,9 @@ struct MessagesView: View {
     let thread: GmailThread
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Text(thread.messages?.last?.subject ?? "").font(.title2.bold())
-                ForEach(thread.messages ?? []) { m in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(m.from).font(.headline)
-                        if let d = m.date { Text(d.formatted()).font(.caption).foregroundStyle(.secondary) }
-                        Text(m.plainText.linkified).textSelection(.enabled)
-                    }
-                }
-            }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        OriginalEmailPreview(thread: thread)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
     }
 }
 
