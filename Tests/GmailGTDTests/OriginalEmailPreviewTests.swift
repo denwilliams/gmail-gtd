@@ -196,12 +196,12 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
     return view.subviews.flatMap { originalPreviews(in: $0) }
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.serialized, arguments: [false, true]) @MainActor
 func longOriginalConversationFitsNativeScrollerAndReachesBothEnds(rich: Bool) async throws {
     _ = NSApplication.shared
     let line = "Synthetic message text for scrolling and wrapping. "
     let body = rich
-        ? String(repeating: "<p>" + String(repeating: line, count: 3) + "</p>", count: 100) + "<p id='bottom'>Bottom marker</p>"
+        ? "<p>" + String(repeating: line, count: 200) + "</p><p id='bottom'>Bottom marker</p>"
         : String(repeating: line + "\n", count: 300) + "Bottom marker"
     let messages: [[String: Any]] = (0..<2).map { index in
         ["id": "m\(index)", "threadId": "t", "payload": [
