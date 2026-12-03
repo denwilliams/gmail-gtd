@@ -86,6 +86,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         let mainFrame = navigationAction.targetFrame?.isMainFrame == true
+        print("PREVIEW_NAV", navigationAction.request.url?.absoluteString ?? "nil", navigationAction.navigationType.rawValue, mainFrame, awaitingInitialDocument)
         let decision = Self.decision(url: navigationAction.request.url, type: navigationAction.navigationType,
                                      mainFrame: mainFrame, initial: awaitingInitialDocument)
         if decision == .allow && mainFrame { awaitingInitialDocument = false }

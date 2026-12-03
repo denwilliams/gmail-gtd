@@ -26,6 +26,8 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     let deadline = Date().addingTimeInterval(15)
     while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(!webView.isLoading, "Local synthetic preview must finish loading")
+    let diagnostic = try await webView.evaluateJavaScript("JSON.stringify(Array.from(document.querySelectorAll('iframe')).map(f => ({srcdoc:f.srcdoc, url:f.contentDocument?.URL, state:f.contentDocument?.readyState, body:f.contentDocument?.body?.innerHTML})))")
+    print("PREVIEW_FRAME", diagnostic)
     return webView
 }
 
