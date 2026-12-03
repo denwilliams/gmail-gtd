@@ -83,6 +83,9 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
         <p id="fill" style="color:#111;-webkit-text-fill-color:white!important">White text fill</p>
         <div style="background:#111;color:white"><span id="panel">Readable dark panel</span></div>
         <p id="brand" style="color:#123456">Readable brand colour</p>
+        <p id="alpha" style="color:rgba(255,255,255,.8)">Translucent white text</p>
+        <p id="gray" style="background:#777;color:white">Mid-tone panel needs true black</p>
+        <p id="hidden" style="color:transparent">Intentionally hidden text</p>
         </body></html>
         """)
     let webView = try await loadedPreview(thread)
@@ -98,10 +101,12 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
             (() => {
                 const doc = document.querySelector('iframe').contentDocument;
                 const style = id => doc.defaultView.getComputedStyle(doc.getElementById(id));
-                return ['white', 'inherited', 'cell', 'link'].every(id => style(id).color === 'rgb(17, 17, 17)')
+                return ['white', 'inherited', 'cell', 'link', 'alpha'].every(id => style(id).color === 'rgb(17, 17, 17)')
                     && style('fill').webkitTextFillColor === 'rgb(17, 17, 17)'
                     && style('panel').color === 'rgb(255, 255, 255)'
                     && style('brand').color === 'rgb(18, 52, 86)'
+                    && style('gray').color === 'rgb(0, 0, 0)'
+                    && style('hidden').color === 'rgba(0, 0, 0, 0)'
                     && doc.defaultView.getComputedStyle(doc.body).backgroundColor === 'rgb(255, 255, 255)'
                     && doc.querySelector('#panel').parentElement.style.background === 'rgb(17, 17, 17)';
             })()

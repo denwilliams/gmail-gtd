@@ -102,7 +102,8 @@ struct OriginalMessagePreview: View {
                     const background = over(rgba(computed.backgroundColor) ?? [0, 0, 0, 0], parentBackground);
                     backgrounds.set(element, background);
                     const light = luminance(background);
-                    const replacement = contrast(luminance([17, 17, 17]), light) >= contrast(1, light) ? '#111' : '#fff';
+                    const replacement = contrast(luminance([17, 17, 17]), light) >= 4.5 ? '#111'
+                        : contrast(1, light) >= 4.5 ? '#fff' : '#000';
                     for (const property of ['color', '-webkit-text-fill-color']) {
                         const foreground = rgba(computed.getPropertyValue(property));
                         // Intentionally transparent text may be a sender's hidden preheader.
