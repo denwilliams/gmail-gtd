@@ -68,6 +68,44 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     window.contentView = nil
 }
 
+@Test(arguments: [false, true]) @MainActor
+func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bool) async throws {
+    let thread = try originalFixture(html: """
+        <html><body style="background:#000;color:#fff">
+        <p id="white" style="color:white!important">Explicit white text</p>
+        <div style="color:#fff"><span id="inherited">Inherited white text</span></div>
+        <table><tr><td id="cell" style="color:#fafafa">Light table text</td></tr></table>
+        <a id="link" href="https://example.test" style="color:#fff">White link</a>
+        <p id="fill" style="color:#111;-webkit-text-fill-color:white!important">White text fill</p>
+        <div style="background:#111;color:white"><span id="panel">Readable dark panel</span></div>
+        <p id="brand" style="color:#123456">Readable brand colour</p>
+        </body></html>
+        """)
+    let webView = try await loadedPreview(thread)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: darkWindow ? .darkAqua : .aqua)
+    window.contentView = webView
+    defer { window.contentView = nil }
+    for width in [640, 280] {
+        webView.setFrameSize(NSSize(width: width, height: 480))
+        webView.resizeMessages()
+        let readable = try await webView.evaluateJavaScript("""
+            (() => {
+                const doc = document.querySelector('iframe').contentDocument;
+                const style = id => doc.defaultView.getComputedStyle(doc.getElementById(id));
+                return ['white', 'inherited', 'cell', 'link'].every(id => style(id).color === 'rgb(17, 17, 17)')
+                    && style('fill').webkitTextFillColor === 'rgb(17, 17, 17)'
+                    && style('panel').color === 'rgb(255, 255, 255)'
+                    && style('brand').color === 'rgb(18, 52, 86)'
+                    && doc.defaultView.getComputedStyle(doc.body).backgroundColor === 'rgb(255, 255, 255)'
+                    && doc.querySelector('#panel').parentElement.style.background === 'rgb(17, 17, 17)';
+            })()
+            """)
+        #expect(readable as? Bool == true, "White-surface text must be readable without destroying sender panels")
+    }
+}
+
 @Test @MainActor func originalKeepsPlainTextReadableAcrossReloadAndResize() async throws {
     let webView = try await loadedPreview(originalFixture())
     let text = try await webView.evaluateJavaScript("document.querySelector('pre').textContent")
