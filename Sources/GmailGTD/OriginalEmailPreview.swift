@@ -55,6 +55,40 @@ struct OriginalEmailPreview: NSViewRepresentable {
         // document.write nor resizing enables email scripts (sandbox + CSP + preferences).
         evaluateJavaScript("""
         (() => {
+            // The white root can invalidate sender colours intended for a dark body.
+            // Repair only insufficient text contrast; retain readable brand colours and
+            // white text on dark descendant panels. Include WebKit's separate text fill.
+            function repairContrast(doc) {
+                const style = element => doc.defaultView.getComputedStyle(element);
+                const rgba = value => {
+                    const parts = value.match(/[\\d.]+/g)?.map(Number);
+                    return parts && parts.length >= 3 ? [...parts.slice(0, 3), parts[3] ?? 1] : null;
+                };
+                const over = (front, back) => front.slice(0, 3).map((c, i) => c * front[3] + back[i] * (1 - front[3]));
+                const luminance = rgb => rgb.map(c => {
+                    c /= 255;
+                    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+                }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+                const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+                // Parents precede children: inherited colours are checked again against
+                // each child's own effective background, including translucent panels.
+                const backgrounds = new Map();
+                for (const element of [doc.documentElement, ...doc.documentElement.querySelectorAll('*')]) {
+                    const computed = style(element);
+                    const parentBackground = backgrounds.get(element.parentElement) ?? [255, 255, 255];
+                    const background = over(rgba(computed.backgroundColor) ?? [0, 0, 0, 0], parentBackground);
+                    backgrounds.set(element, background);
+                    const light = luminance(background);
+                    const replacement = contrast(luminance([17, 17, 17]), light) >= contrast(1, light) ? '#111' : '#fff';
+                    for (const property of ['color', '-webkit-text-fill-color']) {
+                        const foreground = rgba(computed.getPropertyValue(property));
+                        // Intentionally transparent text may be a sender's hidden preheader.
+                        if (foreground && foreground[3] > 0 && contrast(luminance(over(foreground, background)), light) < 4.5) {
+                            element.style.setProperty(property, replacement, 'important');
+                        }
+                    }
+                }
+            }
             function resize(frame) {
                 const doc = frame.contentDocument;
                 if (!doc || !doc.body) return;
@@ -63,6 +97,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
                     element.style.setProperty('background-color', '#fff', 'important');
                     element.style.setProperty('color', '#111', 'important');
                 }
+                repairContrast(doc);
                 frame.style.height = '1px';
                 frame.style.height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px';
             }
