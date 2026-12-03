@@ -84,6 +84,24 @@ or decisions. Reply history is removed on a best-effort basis before summarising
 Both summary levels run on-device and share the existing private cache; a new reply invalidates them.
 Older cached multi-message summaries are regenerated once to add the timeline.
 
+## Mailing-list unsubscribe (Mac)
+
+In **Original**, messages with supported `List-Unsubscribe` metadata show **Unsubscribe**
+under the sender/date, above the body (including in Projects). Confirmation is required before
+opening any destination: an HTTPS website in your default browser, or an **unsent** email draft
+in your default mail app. Review the draft before sending; opening a website may itself unsubscribe
+you. Sender-provided destinations are untrusted. Opening a flow never means cancellation is confirmed.
+Viewing, summarising, classifying and filing mail do not trigger unsubscribe operations. Demo mode
+never opens an unsubscribe destination. No additional Gmail permissions or configuration are needed.
+
+First-version limits: HTTPS is preferred over mailto. RFC 8058 one-click POST is not implemented;
+when `List-Unsubscribe-Post` is present, HTTPS is excluded rather than downgraded to GET (a usable
+mailto alternative still works). HTTP-only, other schemes, malformed/duplicate list headers,
+non-DNS/IDN hosts, custom ports, URL credentials/fragments, and mailto links with multiple recipients,
+headers other than subject/body, or control characters are unsupported. Such messages render normally
+without an action. RFC comments outside the angle-bracket alternatives are not parsed. Unsubscribe
+URLs are never included in notices or logs. The iPhone UI and CLI are unchanged.
+
 ## Demo mode
 
 No Google account or sign-in needed. Demo mode loads a fictional mailbox (20 In-tray threads plus
