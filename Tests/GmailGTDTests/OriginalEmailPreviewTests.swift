@@ -36,7 +36,7 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
         """)
     let webView = try await loadedPreview(thread)
     #expect(webView.appearance?.name == .aqua)
-    #expect(webView.underPageBackgroundColor == .white)
+    #expect(webView.underPageBackgroundColor.usingColorSpace(.sRGB) == NSColor.white.usingColorSpace(.sRGB))
     #expect(!webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
     #expect(!webView.configuration.websiteDataStore.isPersistent)
     let rendered = try await webView.evaluateJavaScript("""
@@ -76,8 +76,8 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
 
 @Test @MainActor func originalNavigationOnlyAllowsLocalLoadOrExplicitSafeLinks() {
     let decide = OriginalPreviewDelegate.decision
-    #expect(decide(URL(string: "about:blank"), .other, true, true) == .allow)
-    #expect(decide(URL(string: "about:blank"), .other, true, false) == .cancel)
+    #expect(decide(OriginalPreviewDelegate.documentURL, .other, true, true) == .allow)
+    #expect(decide(OriginalPreviewDelegate.documentURL, .other, true, false) == .cancel)
     #expect(decide(URL(string: "about:srcdoc"), .other, false, false) == .allow)
     for url in ["https://example.test", "http://example.test", "mailto:a@example.test"] {
         #expect(decide(URL(string: url), .linkActivated, false, false) == .openExternally)
@@ -162,7 +162,7 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
         if tab == .original {
             let webView = try #require(previewDescendant(in: hosting))
             #expect(webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
-            #expect(webView.underPageBackgroundColor == .white)
+            #expect(webView.underPageBackgroundColor.usingColorSpace(.sRGB) == NSColor.white.usingColorSpace(.sRGB))
         } else {
             #expect(previewDescendant(in: hosting) == nil)
         }

@@ -39,7 +39,9 @@ struct OriginalEmailPreview: NSViewRepresentable {
         guard document != html else { return }
         document = html
         previewDelegate.awaitingInitialDocument = true
-        loadHTMLString(html, baseURL: nil)
+        // A fixed non-network origin lets CSP 'self' identify our srcdoc frames.
+        // loadHTMLString supplies every byte locally; this URL is never requested.
+        loadHTMLString(html, baseURL: OriginalPreviewDelegate.documentURL)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -63,6 +65,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
 }
 
 @MainActor final class OriginalPreviewDelegate: NSObject, WKNavigationDelegate {
+    static let documentURL = URL(string: "https://original.gmail-gtd.invalid/")!
     var awaitingInitialDocument = false
 
     enum Decision: Equatable { case allow, cancel, openExternally }
@@ -74,14 +77,14 @@ struct OriginalEmailPreview: NSViewRepresentable {
         }
         // Only the locally generated document and its srcdoc frames can load in WebKit.
         if type == .other {
-            if mainFrame && initial && url.absoluteString == "about:blank" { return .allow }
+            if mainFrame && initial && url == documentURL { return .allow }
             if !mainFrame && url.absoluteString == "about:srcdoc" { return .allow }
         }
         return .cancel
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         let mainFrame = navigationAction.targetFrame?.isMainFrame == true
         let decision = Self.decision(url: navigationAction.request.url, type: navigationAction.navigationType,
                                      mainFrame: mainFrame, initial: awaitingInitialDocument)
