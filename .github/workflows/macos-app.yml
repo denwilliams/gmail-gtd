@@ -1,0 +1,44 @@
+name: macOS app ZIP
+
+# Build only on explicit request. Select the reviewed, merged ref in the dispatch UI/CLI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record source and toolchain
+        run: |
+          git rev-parse HEAD
+          swift --version
+          xcodebuild -version
+      - name: Build all products
+        run: swift build
+      - name: Run unit tests (no Gmail or provider credentials)
+        run: swift test
+      - name: Build release app and verify ZIP round-trip
+        run: make package
+      - name: Upload ZIP, provenance and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: GmailGTD-macos-${{ github.sha }}
+          path: build/distribution/${{ github.sha }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Write delivery summary
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          {
+            echo "## GmailGTD macOS ZIP"
+            echo "Source commit: $SOURCE_COMMIT"
+            echo "Artifact: GmailGTD-macos-$SOURCE_COMMIT (retained for 14 days)"
+            echo "Ad-hoc signed, not notarised. See README for Gatekeeper and delivery checks."
+            echo "Download the artifact, then upload its inner .zip file to Slack."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -9,7 +9,7 @@ APP   := build/GmailGTD.app
 OPEN  ?= 1
 
 .DEFAULT_GOAL := app
-.PHONY: app debug install run demo test clean help ios-project ios-sim ios-device
+.PHONY: app debug install run demo test package clean help ios-project ios-sim ios-device
 
 app: ## Build build/GmailGTD.app (release)
 	./scripts/make-app.sh release
@@ -28,6 +28,9 @@ demo: app ## Build, then open the app on the demo mailbox (no sign-in; resets on
 
 test: ## Run the unit tests
 	swift test
+
+package: ## Build and verify a source-labelled macOS app ZIP (clean checkout required)
+	./scripts/package-app.sh
 
 IOS_SIM ?= iPhone 17 Pro
 IOS_DD  := build/ios-dd
