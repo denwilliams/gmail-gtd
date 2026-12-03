@@ -19,10 +19,14 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
 }
 
 @MainActor private func loadedPreview(_ thread: GmailThread, configuration: WKWebViewConfiguration = WKWebViewConfiguration()) async throws -> OriginalEmailWebView {
+    try await loadedPreviewDocument(OriginalEmailDocument.document(for: thread), configuration: configuration)
+}
+
+@MainActor private func loadedPreviewDocument(_ html: String, configuration: WKWebViewConfiguration = WKWebViewConfiguration()) async throws -> OriginalEmailWebView {
     _ = NSApplication.shared
     let webView = OriginalEmailWebView(configuration: configuration)
     webView.setFrameSize(NSSize(width: 640, height: 480))
-    webView.loadPreview(OriginalEmailDocument.document(for: thread))
+    webView.loadPreview(html)
     let deadline = Date().addingTimeInterval(15)
     while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(!webView.isLoading, "Local synthetic preview must finish loading")
@@ -104,6 +108,35 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
             """)
         #expect(readable as? Bool == true, "White-surface text must be readable without destroying sender panels")
     }
+}
+
+@Test @MainActor func originalBodyOnlyHeightTracksWidthWithoutClippingOrGrowingForever() async throws {
+    let thread = try originalFixture(html: "<p>" + String(repeating: "Synthetic body text. ", count: 100) + "</p>")
+    let message = try #require(thread.messages?.first)
+    let webView = try await loadedPreviewDocument(OriginalEmailDocument.document(for: message))
+    var measured: CGFloat?
+    webView.contentHeightChanged = { measured = $0 }
+    var heights: [CGFloat] = []
+    for width in [640, 180, 640] {
+        measured = nil
+        webView.setFrameSize(NSSize(width: width, height: 1))
+        webView.resizeMessages()
+        let deadline = Date().addingTimeInterval(5)
+        while measured == nil && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let height = try #require(measured)
+        webView.setFrameSize(NSSize(width: width, height: height))
+        let fits = try await webView.evaluateJavaScript("""
+            (() => {
+                const frame = document.querySelector('iframe'), doc = frame.contentDocument;
+                return !document.querySelector('h1') && frame.clientHeight >= doc.body.scrollHeight
+                    && document.body.getBoundingClientRect().height <= \(height);
+            })()
+            """)
+        #expect(fits as? Bool == true)
+        heights.append(height)
+    }
+    #expect(heights[1] > heights[0])
+    #expect(heights[2] == heights[0])
 }
 
 @Test @MainActor func originalKeepsPlainTextReadableAcrossReloadAndResize() async throws {

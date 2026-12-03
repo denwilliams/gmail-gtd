@@ -4,14 +4,36 @@ import WebKit
 import GTDCore
 
 struct OriginalEmailPreview: NSViewRepresentable {
-    let thread: GmailThread
+    private let html: String
+    private var contentHeightChanged: ((CGFloat) -> Void)?
+
+    init(thread: GmailThread) {
+        html = OriginalEmailDocument.document(for: thread)
+    }
+
+    init(message: GmailMessage, contentHeightChanged: @escaping (CGFloat) -> Void) {
+        html = OriginalEmailDocument.document(for: message)
+        self.contentHeightChanged = contentHeightChanged
+    }
 
     func makeNSView(context: Context) -> OriginalEmailWebView {
         OriginalEmailWebView()
     }
 
     func updateNSView(_ webView: OriginalEmailWebView, context: Context) {
-        webView.loadPreview(OriginalEmailDocument.document(for: thread))
+        webView.contentHeightChanged = contentHeightChanged
+        webView.loadPreview(html)
+    }
+}
+
+/// Native headers/actions stay outside untrusted HTML, above each measured message body.
+struct OriginalMessagePreview: View {
+    let message: GmailMessage
+    @State private var height: CGFloat = 1
+
+    var body: some View {
+        OriginalEmailPreview(message: message) { height = $0 }
+            .frame(height: height)
     }
 }
 
@@ -19,6 +41,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
 @MainActor final class OriginalEmailWebView: WKWebView {
     private let previewDelegate = OriginalPreviewDelegate()
     private var document: String?
+    var contentHeightChanged: ((CGFloat) -> Void)?
 
     init(configuration: WKWebViewConfiguration = WKWebViewConfiguration()) {
         configuration.websiteDataStore = .nonPersistent()
@@ -112,13 +135,20 @@ struct OriginalEmailPreview: NSViewRepresentable {
                 }
                 resize(frame);
             }
-            return Array.from(document.querySelectorAll('iframe[data-email-html]')).every(frame =>
-                frame.contentDocument && Array.from(frame.contentDocument.images).every(image => image.complete));
+            return {
+                height: document.body.getBoundingClientRect().height,
+                ready: Array.from(document.querySelectorAll('iframe[data-email-html]')).every(frame =>
+                    frame.contentDocument && Array.from(frame.contentDocument.images).every(image => image.complete))
+            };
         })()
         """) { [weak self] result, error in
             // Content event handlers are disabled too. Retry natively while embedded
             // images decode so tall images cannot leave their frame clipped.
-            guard error == nil, result as? Bool == false, attempt < 50 else { return }
+            guard error == nil, let measurement = result as? [String: Any] else { return }
+            if let height = measurement["height"] as? Double, height.isFinite {
+                self?.contentHeightChanged?(max(1, ceil(height)))
+            }
+            guard measurement["ready"] as? Bool == false, attempt < 50 else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 self?.resizeMessages(attempt: attempt + 1)
             }

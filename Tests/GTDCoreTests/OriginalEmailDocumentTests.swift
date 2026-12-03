@@ -31,6 +31,18 @@ private func previewThread(parts: [[String: Any]], subject: String = "Preview <t
     #expect(!document.contains("Model text"))
 }
 
+@Test func originalBodyOnlyDocumentKeepsNativeHeadersAndActionsOutsideHTML() throws {
+    let thread = try previewThread(parts: [previewPart("text/html", "<b>Body only</b>")])
+    let document = OriginalEmailDocument.document(for: try #require(thread.messages?.first))
+    #expect(!document.contains("<h1>"))
+    #expect(!document.contains("<h2>"))
+    #expect(!document.contains("Sender 0"))
+    #expect(document.contains("&lt;b&gt;Body only&lt;/b&gt;"))
+    #expect(document.contains("sandbox=\"allow-same-origin\""))
+    #expect(document.contains("default-src 'none'; script-src 'none'"))
+    #expect(!document.contains("allow-scripts"))
+}
+
 @Test func originalPlainTextIsEscapedAndPreservesLines() throws {
     let thread = try previewThread(parts: [previewPart("text/plain", "Hello <script>not executable</script>\n\nSecond line & more")])
     let document = OriginalEmailDocument.document(for: thread)

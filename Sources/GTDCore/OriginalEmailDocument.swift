@@ -5,7 +5,16 @@ import Foundation
 /// content JavaScript and enforce the navigation policy in OriginalEmailPreview.
 public enum OriginalEmailDocument {
     public static func document(for thread: GmailThread) -> String {
-        let messages = (thread.messages ?? []).enumerated().map { index, message in
+        document(messages: thread.messages ?? [], subject: thread.messages?.last?.subject ?? "", includesHeaders: true)
+    }
+
+    /// Body-only document for native per-message headers and confirmed unsubscribe controls.
+    public static func document(for message: GmailMessage) -> String {
+        document(messages: [message], subject: "", includesHeaders: false)
+    }
+
+    private static func document(messages: [GmailMessage], subject: String, includesHeaders: Bool) -> String {
+        let messages = messages.enumerated().map { index, message in
             let body: String
             if let html = message.htmlBody, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let isolated = """
@@ -23,6 +32,7 @@ public enum OriginalEmailDocument {
             } else {
                 body = "<pre>\(escape(message.plainText))</pre>"
             }
+            guard includesHeaders else { return body }
             let date = message.date.map { "<p class=\"date\">\(escape($0.formatted()))</p>" } ?? ""
             return "<section><h2>\(escape(message.from))</h2>\(date)\(body)</section>"
         }.joined(separator: "\n")
@@ -32,7 +42,7 @@ public enum OriginalEmailDocument {
         <meta name="color-scheme" content="light">
         <style>
         :root { color-scheme: only light; background: #fff; color: #111; }
-        body { margin: 0; padding: 20px; font: 16px -apple-system, sans-serif; }
+        body { margin: 0; padding: \(includesHeaders ? "20px" : "0"); font: 16px -apple-system, sans-serif; }
         h1 { font-size: 24px; margin: 0 0 24px; overflow-wrap: anywhere; }
         h2 { font-size: 16px; margin: 0 0 6px; overflow-wrap: anywhere; }
         section { margin-bottom: 28px; }
@@ -41,8 +51,7 @@ public enum OriginalEmailDocument {
         iframe { display: block; width: 100%; border: 0; }
         pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
         </style></head><body>
-        <h1>\(escape(thread.messages?.last?.subject ?? ""))</h1>
-        <p class="privacy">Remote content is blocked for privacy. Use Open in Gmail to view external images.</p>
+        \(includesHeaders ? "<h1>\(escape(subject))</h1><p class=\"privacy\">Remote content is blocked for privacy. Use Open in Gmail to view external images.</p>" : "")
         \(messages)
         </body></html>
         """
