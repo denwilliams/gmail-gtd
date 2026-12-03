@@ -85,6 +85,15 @@ CID images whose bytes are already in the message can render; attachment-only im
 fetched. Use **Open in Gmail** for external images. Explicit HTTP(S)/mailto links open outside
 the preview. The preview uses an ephemeral WebKit data store, not your Gmail session.
 
+## Thread summaries
+
+Summary shows a compact chronological timeline for multi-message conversations: each row includes
+its timestamp, sender and message-specific headline. Expand any rows to read their full summaries;
+the **Current state** synthesis remains below, incorporating the conversation and later corrections
+or decisions. Reply history is removed on a best-effort basis before summarising each message.
+Both summary levels run on-device and share the existing private cache; a new reply invalidates them.
+Older cached multi-message summaries are regenerated once to add the timeline.
+
 ## Mailing-list unsubscribe (Mac)
 
 In **Original**, messages with supported `List-Unsubscribe` metadata show **Unsubscribe**
