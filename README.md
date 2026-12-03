@@ -75,6 +75,15 @@ normal status rules above, preserving unrelated labels. Undo restores Backlog an
 Inbox/archive state. `0` explicitly moves the thread to the In-tray and clears Backlog.
 De-noise bulk mode remains In-tray-only.
 
+## Thread summaries
+
+Summary shows a compact chronological timeline for multi-message conversations: each row includes
+its timestamp, sender and message-specific headline. Expand any rows to read their full summaries;
+the **Current state** synthesis remains below, incorporating the conversation and later corrections
+or decisions. Reply history is removed on a best-effort basis before summarising each message.
+Both summary levels run on-device and share the existing private cache; a new reply invalidates them.
+Older cached multi-message summaries are regenerated once to add the timeline.
+
 ## Demo mode
 
 No Google account or sign-in needed. Demo mode loads a fictional mailbox (20 In-tray threads plus

@@ -467,9 +467,7 @@ struct SummaryView: View {
         if let s = model.suggestion {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(thread.messages?.last?.subject ?? "").font(.title2.bold())
-                    Text(s.headline).font(.title3.weight(.semibold))
-                    if !s.details.isEmpty { Text(s.details).font(.body).lineSpacing(3) }
+                    ThreadSummaryOverview(thread: thread, suggestion: s).id(thread.id)
                     if !s.nextAction.isEmpty { Label("Next: \(s.nextAction)", systemImage: "arrow.right.circle") }
                     if let w = s.waitingOn { Label("Waiting on \(w)", systemImage: "hourglass") }
                     ClassificationResultsView()

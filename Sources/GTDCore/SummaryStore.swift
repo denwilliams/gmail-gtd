@@ -57,6 +57,13 @@ public final class SummaryStore {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             entries = (try? decoder.decode([String: Entry].self, from: data)) ?? [:]
+            // Old multi-message summaries used a truncated transcript and have no timeline. Rebuild
+            // those lazily through the normal queue; retain headers, plans and single-message caches.
+            for (id, entry) in entries where entry.suggestion?.messageSummaries == nil {
+                if let count = entry.contentKey?.split(separator: ":").first.flatMap({ Int($0) }), count > 1 {
+                    entries[id]?.suggestion = nil
+                }
+            }
             trim()
         }
     }

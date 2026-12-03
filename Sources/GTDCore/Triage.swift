@@ -10,6 +10,8 @@ public struct TriageSuggestion: Sendable, Codable {
     public var waitingOn: String?
     /// AFM self-estimate, not a token probability or a calibrated confidence measure. Old caches lack it.
     public var noiseLikelihood: Double? = nil
+    /// Nil in caches written before message-level summaries were introduced.
+    public var messageSummaries: [MessageSummary]? = nil
 
     /// The first sentence: short enough for the list, and a complete thought on its own.
     public var headline: String { summary.firstSentence }
@@ -147,7 +149,7 @@ public struct Triager: Sendable {
         guard case .available = model.availability else {
             throw TriageError.modelUnavailable(Triager.reason(model.availability))
         }
-        // Two independent requests, run together: the pair finishes in roughly 1.2x one request, not 2x.
+        // Classification remains independent of the message summaries and thread synthesis.
         async let classification = Self.classify(thread, me: me, instructions: prompt)
         async let summary = Self.summarise(thread, me: me)
         let (t, longSummary) = try await (classification, summary)
@@ -155,9 +157,10 @@ public struct Triager: Sendable {
         return TriageSuggestion(
             bucket: bucket,
             nextAction: bucket == .nextAction || bucket == .project ? t.nextAction : "",
-            summary: longSummary,
+            summary: longSummary.summary,
             waitingOn: bucket == .waitingFor && !t.waitingOn.isEmpty ? t.waitingOn : nil,
-            noiseLikelihood: NoiseLikelihood.validated(t.noiseLikelihood))
+            noiseLikelihood: NoiseLikelihood.validated(t.noiseLikelihood),
+            messageSummaries: longSummary.messages)
     }
 
     private static func classify(_ thread: GmailThread, me: String?, instructions: String) async throws -> GeneratedTriage {
@@ -165,15 +168,14 @@ public struct Triager: Sendable {
         return try await readable { try await session.respond(to: prompt(for: thread, me: me), generating: GeneratedTriage.self, options: deterministic).content }
     }
 
-    private static func summarise(_ thread: GmailThread, me: String?) async throws -> String {
-        let session = LanguageModelSession(instructions: """
-            You summarise email for the person who received it. Messages marked (you) were written by \
-            that person. Use only facts stated in the email: never guess or invent dates, names or numbers, \
-            and do not mention when the email was sent. Name only people who appear in the From lines or \
-            the text. Describe what the email says; do not give advice and do not say whether anything needs doing.
-            """)
-        let prompt = "Summarise this email thread (newest message first).\n\n" + transcript(for: thread, me: me)
-        return try await readable { try await session.respond(to: prompt, generating: GeneratedSummary.self, options: deterministic).content.summary }
+    private static func summarise(_ thread: GmailThread, me: String?) async throws -> ThreadSummary {
+        try await ThreadSummariser.summarise(thread, me: me) { request in
+            let session = LanguageModelSession(instructions: request.instructions)
+            return try await readable {
+                try await session.respond(to: request.prompt, generating: GeneratedSummary.self,
+                                          options: deterministic).content.summary
+            }
+        }
     }
 
     public func digest(nextActions: [String], waitingFor: [String]) async throws -> String {
