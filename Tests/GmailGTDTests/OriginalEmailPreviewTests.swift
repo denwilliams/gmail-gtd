@@ -251,16 +251,18 @@ func longOriginalConversationFitsNativeScrollerAndReachesBothEnds(rich: Bool) as
         let document = try #require(scrollView.documentView)
         #expect(document.bounds.height > scrollView.contentSize.height * 4)
         for preview in previews {
-            let fits = try await preview.evaluateJavaScript("""
+            let metrics = try await preview.evaluateJavaScript("""
                 (() => {
                     const frame = document.querySelector('iframe');
-                    if (!frame) return document.querySelector('pre').getBoundingClientRect().bottom <= \(preview.bounds.height);
-                    const doc = frame.contentDocument;
-                    return frame.clientHeight >= doc.body.scrollHeight
-                        && frame.getBoundingClientRect().top + doc.getElementById('bottom').getBoundingClientRect().bottom <= \(preview.bounds.height);
+                    const bottom = frame
+                        ? frame.getBoundingClientRect().top + frame.contentDocument.getElementById('bottom').getBoundingClientRect().bottom
+                        : document.querySelector('pre').getBoundingClientRect().bottom;
+                    return { bottom, nativeHeight: \(preview.bounds.height), viewportWidth: innerWidth,
+                        nativeWidth: \(preview.bounds.width), paneWidth: \(width),
+                        fits: bottom <= \(preview.bounds.height) && (!frame || frame.clientHeight >= frame.contentDocument.body.scrollHeight) };
                 })()
-                """)
-            #expect(fits as? Bool == true, "The final body line must fit inside its measured native view")
+                """) as? [String: Any]
+            #expect(metrics?["fits"] as? Bool == true, "The final body line must fit: \(String(describing: metrics))")
         }
         // Exercise actual MessagesView geometry, not just the HTML's scrollHeight.
         let bottom = last.convert(NSRect(x: 0, y: last.isFlipped ? last.bounds.maxY - 2 : 0, width: 2, height: 2), to: document)
