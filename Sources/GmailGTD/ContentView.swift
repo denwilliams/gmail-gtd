@@ -334,6 +334,7 @@ struct MessagesView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(m.from).font(.headline)
                         if let d = m.date { Text(d.formatted()).font(.caption).foregroundStyle(.secondary) }
+                        UnsubscribeView(message: m).id(m.id)
                         Text(m.plainText.linkified).textSelection(.enabled)
                     }
                 }
