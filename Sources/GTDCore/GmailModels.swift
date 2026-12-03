@@ -97,6 +97,12 @@ public struct GmailMessage: Decodable, Sendable, Identifiable {
         return signals
     }
 
+    /// The original rich body, kept separate from the text used by summaries/classification.
+    public var htmlBody: String? {
+        guard let payload else { return nil }
+        return Self.find("text/html", in: payload)
+    }
+
     /// Best-effort plain text body: prefers text/plain, falls back to tag-stripped text/html.
     public var plainText: String {
         guard let payload else { return snippet?.htmlUnescaped ?? "" }
@@ -106,7 +112,7 @@ public struct GmailMessage: Decodable, Sendable, Identifiable {
         return snippet?.htmlUnescaped ?? ""
     }
 
-    private static func find(_ mime: String, in part: Part) -> String? {
+    static func find(_ mime: String, in part: Part) -> String? {
         if part.mimeType == mime, let data = part.body?.data, let decoded = decodeBase64URL(data) { return decoded }
         for child in part.parts ?? [] { if let hit = find(mime, in: child) { return hit } }
         return nil

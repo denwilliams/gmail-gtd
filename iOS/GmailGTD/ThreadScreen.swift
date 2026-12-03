@@ -252,8 +252,7 @@ struct PhoneSummary: View {
     var body: some View {
         if let s = model.suggestion {
             VStack(alignment: .leading, spacing: 12) {
-                Text(s.headline).font(.headline)
-                if !s.details.isEmpty { Text(s.details).lineSpacing(3) }
+                ThreadSummaryOverview(thread: thread, suggestion: s).id(thread.id)
                 if !s.nextAction.isEmpty { Label("Next: \(s.nextAction)", systemImage: "arrow.right.circle") }
                 if let w = s.waitingOn { Label("Waiting on \(w)", systemImage: "hourglass") }
                 Text(participants).font(.caption).foregroundStyle(.secondary)

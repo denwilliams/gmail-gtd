@@ -75,6 +75,43 @@ normal status rules above, preserving unrelated labels. Undo restores Backlog an
 Inbox/archive state. `0` explicitly moves the thread to the In-tray and clears Backlog.
 De-noise bulk mode remains In-tray-only.
 
+## Original email preview
+
+On Mac, **Original** renders HTML email layout in a white, light-only preview, including in dark
+mode. Plain-text messages remain readable with line breaks. **Summary** and the rest of the app
+keep their existing appearance. Scripts, forms, automatic navigation and remote resources
+(including tracking images, stylesheets and fonts) are blocked. Embedded data images and raster
+CID images whose bytes are already in the message can render; attachment-only images are not
+fetched. Use **Open in Gmail** for external images. Explicit HTTP(S)/mailto links open outside
+the preview. The preview uses an ephemeral WebKit data store, not your Gmail session.
+
+## Thread summaries
+
+Summary shows a compact chronological timeline for multi-message conversations: each row includes
+its timestamp, sender and message-specific headline. Expand any rows to read their full summaries;
+the **Current state** synthesis remains below, incorporating the conversation and later corrections
+or decisions. Reply history is removed on a best-effort basis before summarising each message.
+Both summary levels run on-device and share the existing private cache; a new reply invalidates them.
+Older cached multi-message summaries are regenerated once to add the timeline.
+
+## Mailing-list unsubscribe (Mac)
+
+In **Original**, messages with supported `List-Unsubscribe` metadata show **Unsubscribe**
+under the sender/date, above the body (including in Projects). Confirmation is required before
+opening any destination: an HTTPS website in your default browser, or an **unsent** email draft
+in your default mail app. Review the draft before sending; opening a website may itself unsubscribe
+you. Sender-provided destinations are untrusted. Opening a flow never means cancellation is confirmed.
+Viewing, summarising, classifying and filing mail do not trigger unsubscribe operations. Demo mode
+never opens an unsubscribe destination. No additional Gmail permissions or configuration are needed.
+
+First-version limits: HTTPS is preferred over mailto. RFC 8058 one-click POST is not implemented;
+when `List-Unsubscribe-Post` is present, HTTPS is excluded rather than downgraded to GET (a usable
+mailto alternative still works). HTTP-only, other schemes, malformed/duplicate list headers,
+non-DNS/IDN hosts, custom ports, URL credentials/fragments, and mailto links with multiple recipients,
+headers other than subject/body, or control characters are unsupported. Such messages render normally
+without an action. RFC comments outside the angle-bracket alternatives are not parsed. Unsubscribe
+URLs are never included in notices or logs. The iPhone UI and CLI are unchanged.
+
 ## Demo mode
 
 No Google account or sign-in needed. Demo mode loads a fictional mailbox (20 In-tray threads plus
@@ -99,14 +136,68 @@ make install          # build and install to ~/Applications, replacing any copy,
 make install OPEN=0   # the same, without launching
 make demo             # open the built app on the demo mailbox
 make test             # run the unit tests
+make package          # clean checkout: release app ZIP + source metadata + SHA-256 in build/distribution/<commit>/
 make help             # list every target
 ```
 
 `make install` quits a running copy first. The targets are thin wrappers around `scripts/make-app.sh` and
 `scripts/install.sh`, which you can also run directly (`--debug` gives a faster build). The bundle is ad-hoc
-signed, which is enough to run on this Mac. Sharing it with other Macs would need a Developer ID signature and
-notarisation. The icon is drawn in code (`Sources/GmailGTD/AppIcon.swift`); the build asks the app to export it
-and turns it into an `.icns`.
+signed, which is enough to run locally, but is **not** a Developer ID signature or notarisation; downloaded
+copies are subject to Gatekeeper (see below). The icon is drawn in code (`Sources/GmailGTD/AppIcon.swift`);
+the build asks the app to export it and turns it into an `.icns`.
+
+### Downloadable macOS app (Actions → Slack)
+
+The **macOS app ZIP** workflow (`.github/workflows/macos-app.yml`) is **manual only**. It uses the same
+macOS 26 runner/toolchain as PR tests (Xcode/Swift 6, macOS 26 SDK), builds all products, runs the mocked
+unit tests, then calls `make package`. No secrets, Google sign-in, provider calls, Developer ID,
+notarisation or deployment are needed. PR CI also verifies packaging, without uploading a delivery artifact.
+
+1. **Before delivery**, wait for approved merges of Original preview (#32), Unsubscribe (#33), and thread
+   summaries (#34), plus the packaging PR. In Actions → **macOS app ZIP** → **Run workflow**, select `main`
+   after those merges. Alternatively:
+   ```sh
+   gh workflow run macos-app.yml --repo denwilliams/gmail-gtd --ref main
+   gh run list --repo denwilliams/gmail-gtd --workflow macos-app.yml --limit 5
+   ```
+2. Open that run and require a successful build/test/package job. Its `headSha` is the source commit
+   checked out and built, not necessarily today's `main`. Verify the three feature PRs were approved and
+   merged, then check each actual feature merge commit is an ancestor of that source commit in a fetched
+   local checkout (`git merge-base --is-ancestor <feature-merge-commit> <source-commit>`). Do not deliver a
+   ZIP from an earlier or unreviewed ref. The workflow does not replace human merge approval.
+3. Download **GmailGTD-macos-<full-source-commit>** from the run's Artifacts section (GitHub sign-in and
+   repository access required), or download without the web UI's outer artifact ZIP:
+   ```sh
+   RUN_ID=123456789  # replace with the successful run ID
+   SOURCE_SHA=$(gh run view "$RUN_ID" --repo denwilliams/gmail-gtd --json headSha --jq .headSha)
+   gh run download "$RUN_ID" --repo denwilliams/gmail-gtd \
+     --name "GmailGTD-macos-$SOURCE_SHA" --dir "download-$RUN_ID"
+   cd "download-$RUN_ID"
+   shasum -a 256 -c ./*.zip.sha256
+   ```
+4. The artifact contains `GmailGTD-macos-<architecture>-<full-source-commit>.zip`, its `.sha256` checksum,
+   and `BuildInfo.txt`. For browser downloads, unpack the **outer Actions artifact archive** first.
+   Upload the **inner GmailGTD ZIP**, not a loose `.app` directory, to Slack. Include the source commit,
+   architecture, successful Actions run URL, checksum and the installation caveats below. Artifacts expire
+   after **14 days**; re-run against the same reviewed ref if necessary (do not assume a new `main` is identical).
+
+The inner ZIP has `GmailGTD.app` at its root. Packaging uses `ditto --keepParent`, extracts it again,
+checks the executable permission, icon/plist and binary/provenance equality, and verifies the extracted
+code signature. `Contents/Resources/BuildInfo.txt` records the full source commit, binary architecture,
+minimum macOS, signing status, Swift/Xcode/macOS versions and Actions run/attempt when built in CI. The
+same file is included beside the ZIP. Local packaging refuses dirty/untracked source changes so a commit
+label cannot silently describe a modified working tree. It builds for the runner's native architecture,
+**not a universal binary**; check `BuildInfo.txt` against the recipient's Mac. There is no automatic Slack upload.
+
+**Installing a downloaded build:** requires **macOS 26+** and a compatible architecture. Extract the
+inner ZIP with Finder's Archive Utility (or `ditto -x -k <zip> <folder>`) and copy `GmailGTD.app` to
+`~/Applications`. The app is **ad-hoc signed and not notarised**. Quarantined downloads may be blocked by
+Gatekeeper as an unidentified developer; after checking provenance, use the OS-provided **System Settings
+→ Privacy & Security → Open Anyway** flow if offered. Managed Macs may prohibit this entirely. No
+Gatekeeper bypass or quarantine-removal command is part of this process. A Developer ID/notarised release
+would be a separate, explicitly authorised task. To try the build without Gmail access, choose **Try Demo**
+on the sign-in screen. On-device summaries additionally need Apple Intelligence available and enabled.
+Remove this app copy to roll back; this workflow never installs it or changes mailbox/account data.
 
 `GmailGTD --check-config` prints whether the app can see a saved client ID and Keychain tokens (never the values), which is the first thing to run if a built app says it isn't signed in.
 
