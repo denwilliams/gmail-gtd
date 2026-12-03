@@ -66,6 +66,34 @@ struct OriginalMessagePreview: View {
         loadHTMLString(html, baseURL: OriginalPreviewDelegate.documentURL)
     }
 
+    // A measured body has no independent viewport: MessagesView's native scroll
+    // view owns scrolling for both headers and bodies. WebKit's internal content
+    // view otherwise consumes wheel events even when its document fits exactly.
+    private var nativeScrollView: NSScrollView? {
+        contentHeightChanged == nil ? nil : enclosingScrollView
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        hitTest(point, for: NSApp.currentEvent?.type)
+    }
+
+    func hitTest(_ point: NSPoint, for eventType: NSEvent.EventType?) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        // Intercept wheel events before they reach WebKit's private descendants.
+        // All other events retain WebKit hit testing (links, selection, menus).
+        return eventType == .scrollWheel && nativeScrollView != nil ? self : hit
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if let scrollView = nativeScrollView {
+            // Preserve precise deltas, gesture phases and momentum; do not synthesize
+            // another event or forward it through WebKit's responder chain.
+            scrollView.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = frame.width != newSize.width
         super.setFrameSize(newSize)

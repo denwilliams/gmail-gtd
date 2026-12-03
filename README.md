@@ -85,6 +85,25 @@ CID images whose bytes are already in the message can render; attachment-only im
 fetched. Use **Open in Gmail** for external images. Explicit HTTP(S)/mailto links open outside
 the preview. The preview uses an ephemeral WebKit data store, not your Gmail session.
 
+The native detail pane scrolls headers and measured message bodies together. Trackpad/wheel
+scrolling over a body uses that same scroller; clicking links and selecting text still use WebKit.
+
+### Original scrolling verification (macOS 26)
+
+Run `swift build` and `swift test` (including `OriginalEmailPreviewTests.swift`). The regression
+checks cover wheel-only hit testing/forwarding, long-body sizing, and reaching the last message
+in the actual native detail scroll view. Physical trackpad gestures need a Mac and are not
+verified by the Linux implementation environment:
+
+1. Open a long formatted email in **Original**. With the pointer over the body, scroll slowly,
+   then fling with momentum to its bottom and back to the top; compare with scrolling over
+   the subject/sender. Check a multi-message conversation's final message too.
+2. Narrow and widen the pane, then repeat. Repeat with a long plain-text message and after
+   switching **Summary → Original** and selecting another thread. Nothing should be clipped.
+3. In light and dark app appearance, confirm the preview stays white, text selection works,
+   and an explicit HTTP(S)/mailto link opens externally. Moving the pointer to another pane
+   must not scroll Original. Remote images must remain blocked without enabling remote content.
+
 ## Thread summaries
 
 Summary shows a compact chronological timeline for multi-message conversations: each row includes
