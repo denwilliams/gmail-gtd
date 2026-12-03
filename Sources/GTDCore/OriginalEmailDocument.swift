@@ -19,7 +19,7 @@ public enum OriginalEmailDocument {
                 img { max-width: 100%; height: auto; }
                 </style></head><body>\(embeddingImages(in: html, message: message))</body></html>
                 """
-                body = "<iframe title=\"Message \(index + 1)\" sandbox=\"allow-same-origin\" srcdoc=\"\(escape(isolated))\"></iframe>"
+                body = "<iframe title=\"Message \(index + 1)\" sandbox=\"allow-same-origin\" data-email-html=\"\(escape(isolated))\"></iframe>"
             } else {
                 body = "<pre>\(escape(message.plainText))</pre>"
             }

@@ -39,7 +39,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
         guard document != html else { return }
         document = html
         previewDelegate.awaitingInitialDocument = true
-        // A fixed non-network origin lets CSP 'self' identify our srcdoc frames.
+        // A fixed non-network origin identifies our locally created message frames.
         // loadHTMLString supplies every byte locally; this URL is never requested.
         loadHTMLString(html, baseURL: OriginalPreviewDelegate.documentURL)
     }
@@ -51,15 +51,30 @@ struct OriginalEmailPreview: NSViewRepresentable {
     }
 
     func resizeMessages() {
-        // App-injected JavaScript only. Email scripts remain disabled, including scripts
-        // in srcdoc. Same-origin access is granted solely to measure the sandboxed body.
+        // App-injected JavaScript only. WebKit removes srcdoc when content JavaScript
+        // is disabled, so native code populates the blank sandbox instead. Neither
+        // document.write nor resizing enables email scripts (sandbox + CSP + preferences).
         evaluateJavaScript("""
-        for (const frame of document.querySelectorAll('iframe')) {
-            const doc = frame.contentDocument;
-            if (!doc || !doc.body) continue;
-            frame.style.height = '1px';
-            frame.style.height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px';
-        }
+        (() => {
+            function resize(frame) {
+                const doc = frame.contentDocument;
+                if (!doc || !doc.body) return;
+                frame.style.height = '1px';
+                frame.style.height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px';
+            }
+            for (const frame of document.querySelectorAll('iframe[data-email-html]')) {
+                const doc = frame.contentDocument;
+                if (!doc) continue;
+                if (!frame.dataset.loaded) {
+                    frame.dataset.loaded = 'true';
+                    frame.addEventListener('load', () => resize(frame));
+                    doc.open();
+                    doc.write(frame.getAttribute('data-email-html'));
+                    doc.close();
+                }
+                resize(frame);
+            }
+        })()
         """, completionHandler: nil)
     }
 }
@@ -75,10 +90,10 @@ struct OriginalEmailPreview: NSViewRepresentable {
         if type == .linkActivated, ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") {
             return .openExternally
         }
-        // Only the locally generated document and its srcdoc frames can load in WebKit.
+        // Only the locally generated document and inert blank message frames can load.
         if type == .other {
             if mainFrame && initial && url == documentURL { return .allow }
-            if !mainFrame && url.absoluteString == "about:srcdoc" { return .allow }
+            if !mainFrame && url.absoluteString == "about:blank" { return .allow }
         }
         return .cancel
     }
@@ -86,7 +101,6 @@ struct OriginalEmailPreview: NSViewRepresentable {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         let mainFrame = navigationAction.targetFrame?.isMainFrame == true
-        print("PREVIEW_NAV", navigationAction.request.url?.absoluteString ?? "nil", navigationAction.navigationType.rawValue, mainFrame, awaitingInitialDocument)
         let decision = Self.decision(url: navigationAction.request.url, type: navigationAction.navigationType,
                                      mainFrame: mainFrame, initial: awaitingInitialDocument)
         if decision == .allow && mainFrame { awaitingInitialDocument = false }

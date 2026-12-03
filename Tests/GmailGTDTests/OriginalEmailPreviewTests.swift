@@ -26,8 +26,14 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     let deadline = Date().addingTimeInterval(15)
     while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(!webView.isLoading, "Local synthetic preview must finish loading")
-    let diagnostic = try await webView.evaluateJavaScript("JSON.stringify(Array.from(document.querySelectorAll('iframe')).map(f => ({srcdoc:f.srcdoc, url:f.contentDocument?.URL, state:f.contentDocument?.readyState, body:f.contentDocument?.body?.innerHTML})))")
-    print("PREVIEW_FRAME", diagnostic)
+    let readyDeadline = Date().addingTimeInterval(5)
+    var ready = false
+    repeat {
+        ready = try await webView.evaluateJavaScript("Array.from(document.querySelectorAll('iframe[data-email-html]')).every(f => f.dataset.loaded && f.contentDocument?.readyState === 'complete')") as? Bool == true
+        if ready { break }
+        try await Task.sleep(for: .milliseconds(20))
+    } while Date() < readyDeadline
+    #expect(ready, "Native sandbox population must finish")
     return webView
 }
 
@@ -80,7 +86,7 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     let decide = OriginalPreviewDelegate.decision
     #expect(decide(OriginalPreviewDelegate.documentURL, .other, true, true) == .allow)
     #expect(decide(OriginalPreviewDelegate.documentURL, .other, true, false) == .cancel)
-    #expect(decide(URL(string: "about:srcdoc"), .other, false, false) == .allow)
+    #expect(decide(URL(string: "about:blank"), .other, false, false) == .allow)
     for url in ["https://example.test", "http://example.test", "mailto:a@example.test"] {
         #expect(decide(URL(string: url), .linkActivated, false, false) == .openExternally)
         #expect(decide(URL(string: url), .other, true, false) == .cancel)
