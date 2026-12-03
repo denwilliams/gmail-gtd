@@ -43,8 +43,10 @@ struct ThreadSummaryOverview: View {
                                     Text(message.senderName.isEmpty ? "Unknown sender" : message.senderName)
                                         .font(.caption.weight(.semibold))
                                         .frame(maxWidth: 120, alignment: .leading)
-                                    Text(summary?.headline ?? "Summary unavailable")
+                                    // Keep every sentence available; the row width determines truncation.
+                                    Text(summary?.summary ?? "Summary unavailable")
                                         .font(.callout).foregroundStyle(.secondary)
+                                        .truncationMode(.tail)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .lineLimit(1).contentShape(Rectangle())
