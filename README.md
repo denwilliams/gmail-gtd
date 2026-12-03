@@ -75,6 +75,16 @@ normal status rules above, preserving unrelated labels. Undo restores Backlog an
 Inbox/archive state. `0` explicitly moves the thread to the In-tray and clears Backlog.
 De-noise bulk mode remains In-tray-only.
 
+## Original email preview
+
+On Mac, **Original** renders HTML email layout in a white, light-only preview, including in dark
+mode. Plain-text messages remain readable with line breaks. **Summary** and the rest of the app
+keep their existing appearance. Scripts, forms, automatic navigation and remote resources
+(including tracking images, stylesheets and fonts) are blocked. Embedded data images and raster
+CID images whose bytes are already in the message can render; attachment-only images are not
+fetched. Use **Open in Gmail** for external images. Explicit HTTP(S)/mailto links open outside
+the preview. The preview uses an ephemeral WebKit data store, not your Gmail session.
+
 ## Thread summaries
 
 Summary shows a compact chronological timeline for multi-message conversations: each row includes

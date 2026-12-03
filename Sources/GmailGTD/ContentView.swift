@@ -330,18 +330,22 @@ struct MessagesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Text(thread.messages?.last?.subject ?? "").font(.title2.bold())
+                Text("Remote content is blocked for privacy. Use Open in Gmail to view external images.")
+                    .font(.caption).foregroundStyle(.secondary)
                 ForEach(thread.messages ?? []) { m in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(m.from).font(.headline)
                         if let d = m.date { Text(d.formatted()).font(.caption).foregroundStyle(.secondary) }
                         UnsubscribeView(message: m).id(m.id)
-                        Text(m.plainText.linkified).textSelection(.enabled)
+                        OriginalMessagePreview(message: m)
                     }
                 }
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
     }
 }
 
