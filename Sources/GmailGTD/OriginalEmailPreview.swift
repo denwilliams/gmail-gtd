@@ -20,8 +20,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
     private let previewDelegate = OriginalPreviewDelegate()
     private var document: String?
 
-    init() {
-        let configuration = WKWebViewConfiguration()
+    init(configuration: WKWebViewConfiguration = WKWebViewConfiguration()) {
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -50,7 +49,7 @@ struct OriginalEmailPreview: NSViewRepresentable {
         if widthChanged { resizeMessages() }
     }
 
-    func resizeMessages() {
+    func resizeMessages(attempt: Int = 0) {
         // App-injected JavaScript only. WebKit removes srcdoc when content JavaScript
         // is disabled, so native code populates the blank sandbox instead. Neither
         // document.write nor resizing enables email scripts (sandbox + CSP + preferences).
@@ -59,6 +58,11 @@ struct OriginalEmailPreview: NSViewRepresentable {
             function resize(frame) {
                 const doc = frame.contentDocument;
                 if (!doc || !doc.body) return;
+                doc.documentElement.style.setProperty('color-scheme', 'only light', 'important');
+                for (const element of [doc.documentElement, doc.body]) {
+                    element.style.setProperty('background-color', '#fff', 'important');
+                    element.style.setProperty('color', '#111', 'important');
+                }
                 frame.style.height = '1px';
                 frame.style.height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px';
             }
@@ -67,15 +71,23 @@ struct OriginalEmailPreview: NSViewRepresentable {
                 if (!doc) continue;
                 if (!frame.dataset.loaded) {
                     frame.dataset.loaded = 'true';
-                    frame.addEventListener('load', () => resize(frame));
                     doc.open();
                     doc.write(frame.getAttribute('data-email-html'));
                     doc.close();
                 }
                 resize(frame);
             }
+            return Array.from(document.querySelectorAll('iframe[data-email-html]')).every(frame =>
+                frame.contentDocument && Array.from(frame.contentDocument.images).every(image => image.complete));
         })()
-        """, completionHandler: nil)
+        """) { [weak self] result, error in
+            // Content event handlers are disabled too. Retry natively while embedded
+            // images decode so tall images cannot leave their frame clipped.
+            guard error == nil, result as? Bool == false, attempt < 50 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.resizeMessages(attempt: attempt + 1)
+            }
+        }
     }
 }
 

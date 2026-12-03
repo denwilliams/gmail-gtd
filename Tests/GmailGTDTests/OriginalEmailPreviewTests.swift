@@ -6,7 +6,7 @@ import WebKit
 import GTDCore
 @testable import GmailGTD
 
-private let embeddedPixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWa0AAAAASUVORK5CYII="
+private let embeddedPixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
 
 private func originalFixture(html: String? = nil) throws -> GmailThread {
     let body = html ?? "Plain <not markup>\nSecond line"
@@ -18,9 +18,9 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     return try JSONDecoder().decode(GmailThread.self, from: JSONSerialization.data(withJSONObject: ["id": "t", "messages": [message]]))
 }
 
-@MainActor private func loadedPreview(_ thread: GmailThread) async throws -> OriginalEmailWebView {
+@MainActor private func loadedPreview(_ thread: GmailThread, configuration: WKWebViewConfiguration = WKWebViewConfiguration()) async throws -> OriginalEmailWebView {
     _ = NSApplication.shared
-    let webView = OriginalEmailWebView()
+    let webView = OriginalEmailWebView(configuration: configuration)
     webView.setFrameSize(NSSize(width: 640, height: 480))
     webView.loadPreview(OriginalEmailDocument.document(for: thread))
     let deadline = Date().addingTimeInterval(15)
@@ -40,7 +40,7 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
 @Test @MainActor func originalRendersRichLayoutAndEmbeddedImagesOnWhiteInDarkMode() async throws {
     let thread = try originalFixture(html: """
         <html><head><style>@media(prefers-color-scheme:dark){body{background:black;color:white}}</style></head>
-        <body><table style="width:100%"><tr><td><b>Rich message</b><img id="pixel" src="\(embeddedPixel)"></td></tr></table></body></html>
+        <body style="background:black!important;color:white!important;color-scheme:dark"><table style="width:100%"><tr><td><b>Rich message</b><img id="pixel" src="\(embeddedPixel)"></td></tr></table></body></html>
         """)
     let webView = try await loadedPreview(thread)
     #expect(webView.appearance?.name == .aqua)
@@ -98,16 +98,29 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
     }
 }
 
+@MainActor private final class PreviewResourceProbe: NSObject, WKURLSchemeHandler {
+    var requests = 0
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        requests += 1
+        urlSchemeTask.didFailWithError(URLError(.resourceUnavailable))
+    }
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+}
+
 @Test @MainActor func originalBlocksScriptsNestedFramesAndRemoteImages() async throws {
+    let probe = PreviewResourceProbe()
+    let configuration = WKWebViewConfiguration()
+    configuration.setURLSchemeHandler(probe, forURLScheme: "preview-resource")
     let thread = try originalFixture(html: """
         <script>document.body.dataset.executed='yes';top.document.body.innerHTML='replaced'</script>
         <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline'">
         <style>body { background-image: url(https://example.invalid/tracker); }</style>
-        <img id="remote" src="https://example.invalid/pixel">
-        <iframe srcdoc="<p>Nested frame</p>"></iframe>
+        <img id="remote" src="preview-resource://host/pixel">
+        <link rel="stylesheet" href="preview-resource://host/style.css">
+        <iframe src="preview-resource://host/frame"></iframe>
         <p id="safe">Safe body</p>
         """)
-    let webView = try await loadedPreview(thread)
+    let webView = try await loadedPreview(thread, configuration: configuration)
     let safe = try await webView.evaluateJavaScript("""
         (() => {
             const doc = document.querySelector('iframe').contentDocument;
@@ -119,25 +132,14 @@ private func originalFixture(html: String? = nil) throws -> GmailThread {
         })()
         """)
     #expect(safe as? Bool == true)
-    // Observe an actual CSP rejection, rather than mistaking a failed network request
-    // for privacy protection. Only the native test installs this event listener.
-    _ = try await webView.evaluateJavaScript("""
-        (() => {
-            const doc = document.querySelector('iframe').contentDocument;
-            doc.addEventListener('securitypolicyviolation', event => {
-                if (event.effectiveDirective === 'img-src') doc.body.dataset.blockedImage = event.blockedURI;
-            });
-            doc.querySelector('#remote').src = 'https://example.invalid/blocked-by-csp';
-        })()
-        """)
+    #expect(probe.requests == 0)
+    // Positive control: the same transport sees a request when the test supplies a
+    // local document WITHOUT the email CSP. No HTTP service or network is involved.
+    webView.loadPreview("<html><body><img src='preview-resource://host/control'></body></html>")
     let deadline = Date().addingTimeInterval(5)
-    var blocked: String?
-    repeat {
-        blocked = try await webView.evaluateJavaScript("document.querySelector('iframe').contentDocument.body.dataset.blockedImage || ''") as? String
-        if blocked?.isEmpty == false { break }
-        try await Task.sleep(for: .milliseconds(20))
-    } while Date() < deadline
-    #expect(blocked == "https://example.invalid/blocked-by-csp")
+    while probe.requests == 0 && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(probe.requests == 1)
+
 }
 
 @MainActor private func previewDescendant(in view: NSView) -> OriginalEmailWebView? {
