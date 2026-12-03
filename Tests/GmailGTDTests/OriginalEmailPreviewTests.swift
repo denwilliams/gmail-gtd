@@ -117,7 +117,7 @@ func originalRepairsDescendantContrastWithoutFlatteningDarkPanels(darkWindow: Bo
     var measured: CGFloat?
     webView.contentHeightChanged = { measured = $0 }
     var heights: [CGFloat] = []
-    for width in [640, 180, 640] {
+    for width: CGFloat in [640, 180, 640] {
         measured = nil
         webView.setFrameSize(NSSize(width: width, height: 1))
         webView.resizeMessages()
