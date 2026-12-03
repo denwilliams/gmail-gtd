@@ -94,6 +94,14 @@ or decisions. Reply history is removed on a best-effort basis before summarising
 Both summary levels run on-device and share the existing private cache; a new reply invalidates them.
 Older cached multi-message summaries are regenerated once to add the timeline.
 
+Failures identify the request that stopped: classification, an individual message (chronological
+number), or the conversation's current state. An explicit model refusal is reported as a decline;
+a safety-check block is reported separately from busy, context-length, language, response-format
+and unknown failures. Failed requests do not produce a fabricated or partial conversation summary,
+and safety checks are never bypassed. Original preview rendering does not change the model input.
+If a failure persists, report the exact error and app/macOS versions with a sanitised example;
+do not share mailbox credentials. Error messages do not include email text or model debug context.
+
 ## Mailing-list unsubscribe (Mac)
 
 In **Original**, messages with supported `List-Unsubscribe` metadata show **Unsubscribe**
